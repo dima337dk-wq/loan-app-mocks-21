@@ -30,8 +30,11 @@ test('mocked loan calc', async ({ page }) => {
         // await route.fetch({url: newUrl, method: "POST", postData: {test: "test"}});
         await route.fulfill({json: {"paymentAmountMonthly":144.33}, status: 200})
     });
-    await page.route(`${backendURL}/api/loan-calc?amount=500&period=12`, async route => {
+    await page.route(`${backendURL}/api/loan-calc?amount=5000&period=12`, async route => {
         await route.fulfill({json: {paymentAmountMonthly:200.33}})
+    });
+    await page.route(`${backendURL}/api/loan-calc?amount=3333&period=12`, async route => {
+        await route.fulfill({json: {paymentAmountMonthly:333}})
     });
 
     const firstLoanCalcRequest = page.waitForResponse(`${backendURL}/api/loan-calc*`);
@@ -39,8 +42,9 @@ test('mocked loan calc', async ({ page }) => {
     await firstLoanCalcRequest;
 
     const secondLoanCalcRequest = page.waitForResponse(`${backendURL}/api/loan-calc*`);
-    await page.getByTestId("id-small-loan-calculator-field-amount").fill("1000");
+    await page.getByTestId("id-small-loan-calculator-field-amount").fill("3333");
     await secondLoanCalcRequest;
+
     const calculationSpan = page.getByTestId("ib-small-loan-calculator-field-monthlyPayment");
     expect(await calculationSpan.innerText()).not.toHaveLength(0);
 })
@@ -60,3 +64,57 @@ test("negative test (400 status code)", async ({page}) => {
     await expect(errorSpan).toBeVisible();
 })
 
+test("Status code 500 without body", async ({page}) => {
+    await page.route(`**/api/loan-calc*`, async route => {
+        await route.fulfill({
+            status: 500,
+            body: '{}'
+        });
+    });
+    await page.goto(serviceURL);
+
+    const response = await page.waitForResponse(resp =>
+        resp.url().includes('/api/loan-calc')
+    );
+    const calculationSpan = page.getByTestId("ib-small-loan-calculator-field-monthlyPayment");
+
+    expect(await calculationSpan.innerText()).toHaveLength(0);
+    expect(response.status()).toBe(500);
+})
+
+test("Status code 200 without body", async ({page}) => {
+    await page.route(`**/api/loan-calc*`, async route => {
+        await route.fulfill({
+            body: '{}'
+        });
+    });
+
+    await page.goto(serviceURL)
+
+    const response = await page.waitForResponse(resp =>
+        resp.url().includes('/api/loan-calc')
+    );
+
+    const calculationSpan = page.getByTestId("ib-small-loan-calculator-field-monthlyPayment");
+
+    expect(await calculationSpan.innerText()).toBe("undefined €");
+    expect(response.status()).toBe(200);
+})
+
+test("Status code 200 with wrong key", async ({page}) => {
+    await page.route(`**/api/loan-calc*`, async route => {
+        await route.fulfill({json: {pAM:222}});
+    });
+
+    await page.goto(serviceURL);
+
+    const response = await page.waitForResponse(resp =>
+        resp.url().includes('/api/loan-calc')
+    );
+
+    const body = await response.json()
+
+    expect(response.status()).toBe(200);
+    expect(body).not.toHaveProperty('paymentAmountMonthly')
+    expect(body).toHaveProperty('pAM')
+})
